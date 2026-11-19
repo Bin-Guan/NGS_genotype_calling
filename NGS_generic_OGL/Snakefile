@@ -959,11 +959,11 @@ rule deepvariantS1:
 		regions=$(printf "chr%s " {{1..22}} X Y)
 		rm -rf $WORK_DIR/input $WORK_DIR/output $WORK_DIR/logs $WORK_DIR/temp
 		mkdir -p $WORK_DIR/input $WORK_DIR/output $WORK_DIR/logs $WORK_DIR/temp
-		cp {input} {config[ref_genome]} {config[ref_genome]}.fai $DV_INPUT_DIR || exit 1
+		#cp {input} {config[ref_genome]} {config[ref_genome]}.fai $DV_INPUT_DIR || exit 1
 		( time seq 0 $((N_SHARDS-1)) | parallel -q --halt 2 --line-buffer \
 			make_examples --mode calling \
-			--ref  $DV_INPUT_DIR/$(basename {config[ref_genome]}) \
-			--reads $DV_INPUT_DIR/$(basename {input.bam}) \
+			--ref {config[ref_genome]} \
+			--reads {input.bam} \
 			--regions "$regions" \
 			--examples "${{EXAMPLES}}" \
 			--channels "insert_size" \
