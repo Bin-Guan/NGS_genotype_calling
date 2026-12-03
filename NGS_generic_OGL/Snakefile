@@ -1504,6 +1504,10 @@ rule bcm_locus:
 		bam = 'bcmlocus/bam/{sample}.bcm.bam',
 		bai = 'bcmlocus/bam/{sample}.bcm.bam.bai',
 		bcm_mosdepth = 'bcmlocus/mosdepth/{sample}.md.regions.bed.gz',
+		e3bam = temp('bcmlocus/bam/{sample}.bcm.e3.bam'),
+		e3bai = temp('bcmlocus/bam/{sample}.bcm.e3.bam.bai'),
+		e3haplo_vcf = temp('bcmlocus/vcf/{sample}.haplo.e3.vcf.gz'),
+		e3haplo_vcf_tbi = temp('bcmlocus/vcf/{sample}.haplo.e3.vcf.gz.tbi'),
 		haplo_vcf = temp('bcmlocus/vcf/{sample}.haplo.vcf.gz'),
 		haplo_vcf_tbi = temp('bcmlocus/vcf/{sample}.haplo.vcf.gz.tbi'),
 		small_vcf = temp('bcmlocus/vcf/{sample}.small.vcf.gz'),
@@ -1511,7 +1515,7 @@ rule bcm_locus:
 		vcf = 'bcmlocus/vcf/{sample}.vcf.gz',
 		vcf_tbi = 'bcmlocus/vcf/{sample}.vcf.gz.tbi'
 	resources: res=1
-	#threads: 32
+	threads: 8
 	shell:
 		"""
 		export TMPDIR=/lscratch/$SLURM_JOB_ID
@@ -1539,9 +1543,23 @@ rule bcm_locus:
 		if [[ $(module list 2>&1 | grep "annovar" | wc -l) -lt 1 ]]; then module load {config[annovar_version]}; fi
 		if [[ $(module list 2>&1 | grep "vcflib" | wc -l) -lt 1 ]]; then module load {config[vcflib_version]}; fi
 		if [[ $(module list 2>&1 | grep "vt/" | wc -l) -lt 1 ]]; then module load {config[vt_version]}; fi
-		freebayes -f {config[GRCh38Decoy2]} --max-complex-gap 80 -p 10 -C 3 -F 0.05 \
+		samtools view -@ {threads} -b -e 'pos <= 154152983 && endpos >= 154153068' \
+			-o {output.e3bam} \
+			{output.bam} chrX:154152931-154153114
+		freebayes -f {config[GRCh38Decoy2]} --max-complex-gap 90 -p 8 -C 3 -F 0.05 \
 			--genotype-qualities --strict-vcf --use-mapping-quality \
-			--targets /data/OGL/resources/bed/OPN1LWe2e5.bed \
+			--targets /data/OGL/resources/bed/OPN1LWe3.bed \
+			{output.e3bam} \
+			| vcffilter -f "QUAL > 10" \
+			| bcftools +fill-tags - -Ou -- -t VAF \
+			| bcftools norm --multiallelics -any --output-type u - \
+			| bcftools norm --check-ref s --fasta-ref {config[GRCh38Decoy2]}  --output-type u --no-version - \
+			| bcftools annotate --set-id 'haplo_%CHROM\:%POS%REF\>%ALT' -x ^INFO/AO,^FORMAT/GT,FORMAT/DP,FORMAT/VAF --output-type u --no-version \
+			| bcftools norm -d exact --output-type z -o {output.e3haplo_vcf}
+		tabix -p vcf {output.e3haplo_vcf}
+		freebayes -f {config[GRCh38Decoy2]} --max-complex-gap 90 -p 8 -C 3 -F 0.05 \
+			--genotype-qualities --strict-vcf --use-mapping-quality \
+			--targets /data/OGL/resources/bed/OPN1LWe2e4e5.bed \
 			{output.bam} \
 			| vcffilter -f "QUAL > 10" \
 			| bcftools +fill-tags - -Ou -- -t VAF \
@@ -1550,7 +1568,7 @@ rule bcm_locus:
 			| bcftools annotate --set-id 'haplo_%CHROM\:%POS%REF\>%ALT' -x ^INFO/AO,^FORMAT/GT,FORMAT/DP,FORMAT/VAF --output-type u --no-version \
 			| bcftools norm -d exact --output-type z -o {output.haplo_vcf}
 		tabix -p vcf {output.haplo_vcf}
- 		freebayes -f {config[GRCh38Decoy2]} --limit-coverage 1000 --min-alternate-fraction 0.05 -C 3 -p 10 \
+ 		freebayes -f {config[GRCh38Decoy2]} --limit-coverage 1000 --min-alternate-fraction 0.05 -C 3 -p 8 \
 			--min-mapping-quality 0 --genotype-qualities --strict-vcf --use-mapping-quality \
 			--targets /data/OGL/resources/bed/OPN1LWe1e6_MWe1.bed \
 			{output.bam} \
@@ -1563,7 +1581,7 @@ rule bcm_locus:
 			| bcftools norm -d exact --output-type z -o {output.small_vcf}
 		tabix -p vcf {output.small_vcf}
 		bcftools concat -a --rm-dups none --no-version \
-			{output.small_vcf} {output.haplo_vcf} \
+			{output.small_vcf} {output.haplo_vcf} {output.e3haplo_vcf} \
 			-Oz -o {output.vcf}
 		tabix -p vcf {output.vcf}
 		"""
