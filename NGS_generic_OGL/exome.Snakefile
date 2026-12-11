@@ -118,7 +118,7 @@ rule all:
 		'deepvariant/deepvariant_phased_glnexusVcf.merge.done' if 'deepvariant' in config['output_type'] else 'dummy.txt',
 		'clair3/clair3.merge.done' if 'clair3' in config['output_type'] else 'dummy.txt',
 		'coverage/mean.coverage.done' if 'coverage' in config['output_type'] else 'dummy.txt',
-		'mito/haplocheck.done' if 'mtDNAserver2' in config['output_type'] else 'dummy.txt',
+		'mito/haplocheck.done' if 'mito' in config['output_type'] else 'dummy.txt',
 		expand('manta/manta.{sample}.annotated.tsv', sample=list(SAMPLE_LANEFILE.keys())) if 'manta' in config['output_type'] else 'dummy.txt',
 		expand('scramble_anno/{sample}.scramble.tsv', sample=list(SAMPLE_LANEFILE.keys())) if 'SCRAMble' in config['output_type'] else 'dummy.txt',
 		expand('AutoMap/{sample}/{sample}.HomRegions.annot.tsv', sample=list(SAMPLE_LANEFILE.keys())) if 'AutoMap' in config['output_type'] else 'dummy.txt',
@@ -1277,6 +1277,7 @@ rule bcm_locus:
 		samtools view -@ {threads} -b -e 'pos <= 154152983 && endpos >= 154153068' \
 			-o {output.e3bam} \
 			{output.bam} chrX:154152931-154153114
+		samtools index -@ $SLURM_CPUS_PER_TASK {output.e3bam}
 		freebayes -f {config[GRCh38Decoy2]} --max-complex-gap 90 -p 8 -C 3 -F 0.05 \
 			--genotype-qualities --strict-vcf --use-mapping-quality \
 			--targets /data/OGL/resources/bed/OPN1LWe3.bed \
@@ -1365,112 +1366,71 @@ rule combine_bcmlocus:
 		touch {output}
 		"""
 
-localrules: mtDNAserver2
-rule mtDNAserver2:
+#mtDNAserver2 requires coverage > 50, some exome mt low coverage, so this might not be sufficient.
+localrules: mutserve
+rule mutserve:
 	input:
 		bam = 'sample_bam/{sample}.markDup.bam',
 		bai = 'sample_bam/{sample}.markDup.bam.bai'
 	output:
-		variant = 'mito/mitomap/{sample}.AnnotatedVariants.txt',
-		haplocheck = temp('mito/{sample}.haplocheck.txt')
+		vcf = 'mito/mutserve/{sample}.mt.vcf.gz',
+		tbi = 'mito/mutserve/{sample}.mt.vcf.gz.tbi',
+		variant = 'mito/mitomap/{sample}.AnnotatedVariants.txt'
 	resources: res=1
 	shell:
 		"""
 		if [[ $(module list 2>&1 | grep "samtools" | wc -l) -lt 1 ]]; then module load {config[samtools_version]}; fi
-		if [[ $(module list 2>&1 | grep "nextflow" | wc -l) -lt 1 ]]; then module load nextflow/25.10.0; fi
-		export NXF_SINGULARITY_CACHEDIR=/data/OGL/resources/git/mtdna-server-2/work/singularity
-		WORK_DIR=$PWD
-		LWORK_DIR=/lscratch/$SLURM_JOB_ID
 		MUTSERVE_HOME="/data/OGL/resources/git/mutserve"
-		samtools view -b {input.bam} chrM -o $LWORK_DIR/{wildcards.sample}.chrM.bam
-		samtools index $LWORK_DIR/{wildcards.sample}.chrM.bam
-		cd /lscratch/$SLURM_JOB_ID
-		sed -e "s#bamfile#{wildcards.sample}.chrM.bam#" \
-			-e "s#mtDNA-server-2#mtDNA-server-2/{wildcards.sample}#" \
-			/data/OGL/resources/git/mtdna-server-2.config > mtdna-server-2.{wildcards.sample}.config
-		nextflow run /data/OGL/resources/git/mtdna-server-2/main.nf -c mtdna-server-2.{wildcards.sample}.config \
-		  --output_reports mtDNA-server-2/{wildcards.sample} \
-		  -profile singularity
-		rm -rf mtDNA-server-2/{wildcards.sample}/mutserve_raw_files {wildcards.sample}.chrM.bam*
-		rm -rf $WORK_DIR/mito/{wildcards.sample}/*
-		mkdir -p $WORK_DIR/mito/{wildcards.sample} $WORK_DIR/mito/mitomap/
-		mv mtDNA-server-2/{wildcards.sample}/* $WORK_DIR/mito/{wildcards.sample}
-		cd $WORK_DIR
-		awk -F'\\t' -v OFS='\\t' '
-			BEGIN {{
-		        q = sprintf("%c", 34)
-		    }}
-
-		    NR==FNR {{
-		        if (FNR > 1) {{
-		            gsub(/^"|"$/, "", $2)
-		            gsub(/^"|"$/, "", $3)
-		            gsub(/^"|"$/, "", $4)
-
-		            hap = hap (hap ? ";" : "") $2
-		            rank = rank (rank ? ";" : "") $3
-		            qual = qual (qual ? ";" : "") $4
-		        }}
-		        next
-		    }}
-
-		    FNR == 1 {{
-		        print $0, q "Haplogroup" q, q "Rank" q, q "Quality" q
-		        next
-		    }}
-
-		    {{
-		        print $0, q hap q, q rank q, q qual q
-		    }}
-		    ' \
-		    mito/{wildcards.sample}/haplogroups.txt \
-		    mito/{wildcards.sample}/haplocheck.txt \
-     		| sed 's/\\.chrM\\.bam//' > {output.haplocheck}
-
+		$MUTSERVE_HOME/mutserve call --reference $MUTSERVE_HOME/rCRS.fasta --output {output.vcf} --threads 2 {input.bam}
+		$MUTSERVE_HOME/mutserve annotate --input mito/mutserve/{wildcards.sample}.txt --annotation $MUTSERVE_HOME/rCRS_annotation_2020-08-20.txt --output mito/mutserve/{wildcards.sample}.AnnotatedVariants.txt
+		tabix -f -p vcf {output.vcf}
 		if [[ $(module list 2>&1 | grep "vcfanno" | wc -l) -lt 1 ]]; then module load {config[vcfanno_version]}; fi
 		if [[ $(module list 2>&1 | grep " R/" | wc -l) -lt 1 ]]; then module load {config[R_version]}; fi
-		awk -F'\t' 'BEGIN {{
-		    OFS="\t"
-		    print "##fileformat=VCFv4.2"
-		    print "##contig=<ID=chrM,length=16569>"
-    		print "##FORMAT=<ID=GT,Number=1,Type=String,Description=\\\"Genotype\\\">"
-		    print "##FORMAT=<ID=DP,Number=1,Type=Integer,Description=\\\"Approximate read depth (reads with MQ=255 or with bad mates are filtered)\\\">"
-		    print "##FORMAT=<ID=GQ,Number=1,Type=Integer,Description=\\\"Genotype Quality\\\">"
-		    print "#CHROM","POS","ID","REF","ALT","QUAL","FILTER","INFO","FORMAT","S1"
-		}}
-		NR > 1 {{
-			id="chrM-" $3 "-" $4 "-" $5
-		    print "chrM",$3,id,$4,$5,"30","PASS",".","GT:GQ:DP","0/1:50:100"
-		}}' mito/{wildcards.sample}/variants.annotated.txt \
-		  | bcftools norm --multiallelics -any --output-type u - \
-		  | bcftools norm --check-ref w --fasta-ref $MUTSERVE_HOME/rCRS.fasta --output-type v - \
-		  | bgzip -f > $LWORK_DIR/{wildcards.sample}.mt.norm.vcf.gz
-		tabix -p vcf -f $LWORK_DIR/{wildcards.sample}.mt.norm.vcf.gz
-		vcfanno ~/git/NGS_genotype_calling/NGS_generic_OGL/mitomap.conf $LWORK_DIR/{wildcards.sample}.mt.norm.vcf.gz \
-		 > $LWORK_DIR/{wildcards.sample}.mt.mm.vcf
-		bcftools query -H -f '%ID\t%INFO/Pubmed\t%INFO/mitomapDisease\t%INFO/mitomapDiseaseStatus\n' $LWORK_DIR/{wildcards.sample}.mt.mm.vcf \
-		 | sed -e '1 s/^#//' -e '1 s/\[[0-9]*\]//g' \
-		 > $LWORK_DIR/{wildcards.sample}.mt.mm.tsv
-		Rscript ~/git/NGS_genotype_calling/NGS_generic_OGL/mtDNA-server2.mitomap.R \
-		  mito/{wildcards.sample}/variants.annotated.txt \
-		  $LWORK_DIR/{wildcards.sample}.mt.mm.tsv \
-		  {output.variant}
- 		"""
-localrules: merge_haplocheck
-rule merge_haplocheck:
+		bcftools norm --multiallelics -any --output-type u {output.vcf} \
+			| bcftools norm --check-ref w --fasta-ref $MUTSERVE_HOME/rCRS.fasta --output-type v - \
+			| bgzip -f > mito/mutserve/{wildcards.sample}.mt.norm.vcf.gz
+		tabix -p vcf -f mito/mutserve/{wildcards.sample}.mt.norm.vcf.gz
+		vcfanno ~/git/NGS_genotype_calling/NGS_generic_OGL/mitomap.conf mito/mutserve/{wildcards.sample}.mt.norm.vcf.gz \
+			| bgzip -f > mito/mutserve/{wildcards.sample}.mt.mm.vcf.gz
+		mv mito/mutserve/{wildcards.sample}.mt.mm.vcf.gz {output.vcf}
+		tabix -f -p vcf {output.vcf}
+		bcftools query -H -f '%CHROM\t%POS\t%REF\t%ALT\t%INFO/Pubmed\t%INFO/mitomapDisease\t%INFO/mitomapDiseaseStatus\n' {output.vcf} \
+			| sed -e '1 s/^#//' -e '1 s/\[[0-9]*\]//g' \
+			> mito/mutserve/{wildcards.sample}.mm.tsv
+		Rscript ~/git/NGS_genotype_calling/NGS_generic_OGL/mutserv.mitomap.R \
+			mito/mutserve/{wildcards.sample}.AnnotatedVariants.txt \
+			mito/mutserve/{wildcards.sample}.mm.tsv \
+			{output.variant}
+		rm mito/mutserve/{wildcards.sample}.mt.norm.vcf.gz* mito/mutserve/{wildcards.sample}.mm.tsv
+		"""
+## https://github.com/seppinho/mutserve/blob/master/files/rCRS_annotation_descriptions.md
+
+localrules: haplocheck
+rule haplocheck:
 	input:
-		haplocheck = expand('mito/{sample}.haplocheck.txt', sample=list(SAMPLE_LANEFILE.keys()))
+		vcf = expand('mito/mutserve/{sample}.mt.vcf.gz', sample=list(SAMPLE_LANEFILE.keys())),
+		tbi = expand('mito/mutserve/{sample}.mt.vcf.gz.tbi', sample=list(SAMPLE_LANEFILE.keys()))
 	output:
 		'mito/haplocheck.done'
 	shell:
 		"""
-		head -n 1 {input.haplocheck[0]} > mito/{config[analysis_batch_name]}.haplocheck.tsv
-		for file in {input.haplocheck}; do
-			tail -n +2 $file >> mito/{config[analysis_batch_name]}.haplocheck.tsv
- 		done
+		if [[ $(module list 2>&1 | grep "samtools" | wc -l) -lt 1 ]]; then module load {config[samtools_version]}; fi
+		case "{input.vcf}" in
+			*\ *)
+				bcftools merge --merge none --missing-to-ref --output-type z {input.vcf} \
+				> mito/mutserve/{config[analysis_batch_name]}.mt.vcf.gz
+				sleep 2
+				tabix -f -p vcf mito/mutserve/{config[analysis_batch_name]}.mt.vcf.gz
+				;;
+			*)
+				cp -p -l {input.vcf} mito/mutserve/{config[analysis_batch_name]}.mt.vcf.gz
+				cp -p -l {input.tbi} mito/mutserve/{config[analysis_batch_name]}.mt.vcf.gz.tbi
+				;;
+		esac
+		HAPLOCHECK_HOME="/data/OGL/resources/git/haplocheck"
+		$HAPLOCHECK_HOME/haplocheck --out mito/{config[analysis_batch_name]} mito/mutserve/{config[analysis_batch_name]}.mt.vcf.gz
 		touch {output}
 		"""
-
 
 rule split_bam_by_chr:
 	input:

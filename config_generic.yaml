@@ -6,7 +6,7 @@ gt_call_version: 'gt3' # version will be in the final vcf file. Replace with "gt
 genomeBuild: 'GRCh38' #GRCh37 (hg19), GRCh38 (hg38), or any other values to use ref_genome and bwa-mem2_ref below.
 ped: '' #Can leave as blank ''. Only for ChrX CNV, has to have ped extenstion, header if present has to starts with #, ie miseq0626_0719.ped
 inputFileType: 'fastq' # single_lane_fastq, fastq, bam or cram (no-realignment, cannot mix bam with cram, files in old_bam directory), bam-realign, cram-realign (can mix bam & cram; files in old_bam directory).
-output_type: ['bam', 'cram', 'multiqc', 'freebayes', 'deepvariant', 'clair3', 'coverage', 'mtDNAserver2', 'manta', 'SCRAMble', 'AutoMap', 'bcmlocus', 'jax-cnv', 'clinSV', 'orf15', 'STRipy'] #list, case sensitive, delete cram, vcf, other_tools if creating bam files only. Other options: 'GATKgvcf', 'picardQC', mtDNAserver2/mutserve
+output_type: ['bam', 'cram', 'multiqc', 'freebayes', 'deepvariant', 'clair3', 'coverage', 'mtDNAserver2', 'mito', 'manta', 'SCRAMble', 'AutoMap', 'bcmlocus', 'jax-cnv', 'clinSV', 'orf15', 'STRipy'] #list, case sensitive, delete cram, vcf, other_tools if creating bam files only. Other options: 'GATKgvcf', 'picardQC', mtDNAserver2/mutserve
 #'freebayes', 'deepvariant' can be removed from short-read GS
 eGbed: '/data/OGL/resources/bed/OGLv1.GRCh38.sorted.bed' # bed file is used for coverage of eyeGene
 bed: '/data/OGL/resources/bed/xgenV2_OGLv1.hg38.bed'

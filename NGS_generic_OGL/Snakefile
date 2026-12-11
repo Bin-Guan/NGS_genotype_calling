@@ -1546,6 +1546,7 @@ rule bcm_locus:
 		samtools view -@ {threads} -b -e 'pos <= 154152983 && endpos >= 154153068' \
 			-o {output.e3bam} \
 			{output.bam} chrX:154152931-154153114
+		samtools index -@ $SLURM_CPUS_PER_TASK {output.e3bam}
 		freebayes -f {config[GRCh38Decoy2]} --max-complex-gap 90 -p 8 -C 3 -F 0.05 \
 			--genotype-qualities --strict-vcf --use-mapping-quality \
 			--targets /data/OGL/resources/bed/OPN1LWe3.bed \

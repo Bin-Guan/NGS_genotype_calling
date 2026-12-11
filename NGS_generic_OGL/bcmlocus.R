@@ -36,7 +36,7 @@ annovar_edit <- left_join(annovar, bcmlocus, by=c("caller","Gene","HGVSc", "HGVS
   mutate(AO = as.integer(sub("AO=", "", AO))) %>% 
   mutate(AO = ifelse(is.na(INFO), round(DP * VAF, 0), AO)) %>% 
   mutate(VAF=round(VAF, 2)) %>% 
-  mutate(GT = ifelse(caller == "haplo", "", GT)) %>% 
+  #mutate(GT = ifelse(caller == "haplo", "", GT)) %>% 
   select(CHROM, POS, ID, REF, ALT, QUAL, Func.refGeneWithVer, Gene.refGeneWithVer, GeneDetail.refGeneWithVer, ExonicFunc.refGeneWithVer, AAChange.refGeneWithVer,
          HGVSp, Annotation, Function, ACMG_Class, Note, Sample,VAF,AO,DP,GT,PS) %>% 
   replace_na(list(Annotation = "", Function = "", ACMG_Class = ""))
